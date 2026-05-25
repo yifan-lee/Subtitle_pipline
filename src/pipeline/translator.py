@@ -33,56 +33,6 @@ class BaseTranslator:
         return translated_segments
 
 
-class APITranslator(BaseTranslator):
-    def __init__(self, api_key: str = None, base_url: str = None, model: str = None):
-        from openai import OpenAI
-        
-        self.api_key = api_key or os.environ.get("LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or os.environ.get("API_KEY")
-        self.base_url = base_url or os.environ.get("LLM_API_BASE") or os.environ.get("OPENAI_API_BASE") or os.environ.get("API_BASE_URL")
-        self.model = model or os.environ.get("LLM_MODEL") or "gpt-4o-mini"
-        
-        # Default behavior mapping
-        if not self.base_url:
-            if "deepseek" in self.model.lower():
-                self.base_url = "https://api.deepseek.com/v1"
-            else:
-                self.base_url = "https://api.openai.com/v1"
-        
-        if not self.api_key:
-            raise ValueError("API Key is required. Please set the LLM_API_KEY environment variable.")
-            
-        logger.info(f"Initializing APITranslator with model={self.model}, base_url={self.base_url or 'OpenAI Default'}")
-        
-        kwargs = {"api_key": self.api_key}
-        if self.base_url:
-            kwargs["base_url"] = self.base_url
-            
-        self.client = OpenAI(**kwargs)
-        self.system_prompt = "You are a professional subtitle translator. Translate the following text into natural, fluent Simplified Chinese. Output ONLY the translated text, without any explanations, quotes, or conversational filler."
-        
-    def translate(self, text: str, context_before: str = "", context_after: str = "") -> str:
-        try:
-            prompt_content = "请结合上下文，翻译目标句子。只输出目标句子的最终翻译，绝不输出任何多余内容！\n\n"
-            if context_before:
-                prompt_content += f"【前文背景】：\n{context_before}\n\n"
-            prompt_content += f"【需要翻译的目标句子】：\n{text}\n\n"
-            if context_after:
-                prompt_content += f"【后文背景】：\n{context_after}\n"
-
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": self.system_prompt},
-                    {"role": "user", "content": prompt_content}
-                ],
-                temperature=0.3,
-                max_tokens=1024
-            )
-            return response.choices[0].message.content.strip()
-        except Exception as e:
-            logger.error(f"API Translation failed for text '{text}': {e}")
-            return text  # Fallback to original text on error
-
 
 class LocalMLXTranslator(BaseTranslator):
     def __init__(self, model_name: str = "mlx-community/Qwen2.5-32B-Instruct-4bit"):
