@@ -6,17 +6,6 @@ services:
     container_name: subtitle_pipeline
     ports:
       - "1248:1248" # Expose the Gradio Web UI
-    environment:
-      # --- API CONFIGURATION ---
-      # The application defaults to ChatGPT (gpt-4o-mini) via OpenAI's API.
-      # You ONLY need to provide your API Key here:
-      - LLM_API_KEY=${LLM_API_KEY:-your_openai_api_key_here}
-      
-      # (Optional) If you are using a proxy/relay, or another API provider:
-      # - LLM_API_BASE=https://api.openai.com/v1
-      # - LLM_MODEL=gpt-4o-mini
-
     volumes:
       # Map your local folders to the container
       - ./data:/app/data
-      - ./outputs:/app/outputs

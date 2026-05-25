@@ -1,42 +1,73 @@
-# SubtitlePipeline (Web UI Docker版)
+# 🎬 Subtitle Pipeline
 
-这是一个极简的、自带 Web 界面的自动化字幕生成与翻译工具，专门针对群晖等 NAS 的 Docker 环境进行了优化。
+本项目现已拆分为两大独立的微服务架构模块，以完美匹配“NAS音频提取”与“Mac大模型翻译”的分布式工作流。
 
-### 核心特性
-- **一键式 Web 界面**: 启动容器后，通过浏览器访问 `IP:1248`，点击按钮即可开始全自动处理。
-- **纯 API 驱动**: 移除繁重的本地大模型，默认使用 OpenAI (`gpt-4o-mini`) 进行极速、高质量的翻译。
-- **全自动流水线**: 把视频放进 `data/` -> 点击网页上的运行 -> 自动在 `outputs/` 取出视频和对应字幕。
-- **断点续传**:
-  - 如果目标 `.srt` 文件已经存在于 `outputs/` 中，系统会自动跳过该视频。
-  - 如果中间的 `.segments.json` 数据已存在，系统会跳过耗时的语音提取阶段，直接进入大模型翻译。
+## 架构说明
+
+1. **Docker 端 (音频提取)**:
+   - **用途**：部署在 NAS（如群晖）或云服务器上，专门利用 CPU 进行音频提取和语音识别（Whisper）。
+   - **输入**：`data/` 文件夹下的视频文件。
+   - **输出**：在 `data/` 文件夹下生成同名的 `.segments.json` 文件。
+   - **特点**：带有 Web 交互界面，一键处理，无需任何 API Key，极低内存消耗。
+
+2. **Mac 本地端 (大模型翻译)**:
+   - **用途**：运行在拥有强大统一内存的 Mac (M系列芯片) 上，利用 MLX 运行 Qwen2.5-32B 满血大模型。
+   - **输入**：将 NAS 生成的 `.segments.json` 文件放入 Mac 的 `data/` 文件夹。
+   - **输出**：在 `data/` 文件夹下生成翻译好的 `.srt` 字幕文件。
+   - **特点**：全离线运行，结合前后5句话的“滑动窗口”上下文感知翻译，画质极高，完全免费。
 
 ---
 
-## 快速开始指南
+## 使用指南：步骤 1 - NAS 端音频提取
 
-### 1. 准备目录
-在您的 NAS (例如 `/volume1/docker/subtitle-pipeline`) 中准备好代码，并确保存在 `data` 和 `outputs` 文件夹。
-把需要处理的视频放进 `data/` 目录。
+本功能在 `feature/docker` 分支上维护。
 
-### 2. 配置 API (docker-compose.yml)
-编辑 `docker-compose.yml` 文件，填入您的 OpenAI API Key：
-```yaml
-    environment:
-      - LLM_API_KEY=sk-your_openai_api_key_here
-```
-*(系统已经默认配置好了 OpenAI 的官方接口和 `gpt-4o-mini` 模型，生成中文字幕。您无需再做其他设置)*
+1. **准备与配置**
+   在您的 NAS 中克隆本项目，并确保存在 `data` 文件夹。
+   把需要处理的视频放进 `data/` 目录。
+   在生成 Container 时，**只需要设置一个 Volume 映射**：
+   - 将本地的 `data` 文件夹映射到容器的 `/app/data`。
 
-### 3. 一键运行与访问
-在包含 `docker-compose.yml` 的目录下执行：
-```bash
-docker-compose up --build -d
-```
-启动后，容器将在后台常驻并监听 **1248 端口**。
+2. **一键运行**
+   ```bash
+   docker-compose up --build -d
+   ```
+   启动后，容器将在后台常驻并监听 **1248 端口**。
 
-### 4. 使用 Web UI 处理视频
-1. 打开浏览器，访问您 NAS 的 IP 地址加上 1248 端口（例如 `http://192.168.1.100:1248`）。
-2. 在网页上，您会看到一个直观的操作界面。
-3. 如果需要双语字幕，可以勾选相应的选项（默认是单语中文字幕）。
-4. 点击 **"🚀 一键开始处理 (Start Processing)"**。
-5. 网页下方的日志框会实时输出当前的处理进度（如音频提取、API翻译等）。
-6. 处理完毕后，您就可以去 `outputs/` 文件夹拿取最终的视频和 `.srt` 字幕了！
+3. **网页操作**
+   - 访问 `http://您的NAS_IP:1248` 打开 Web 界面。
+   - 点击 **"🚀 一键提取所有视频"**。
+   - 处理完成后，您会在 `data/` 文件夹中看到生成的 `.segments.json`。
+
+---
+
+## 使用指南：步骤 2 - Mac 本地翻译
+
+本功能在 `feature/docker_local` 分支上维护。
+
+1. **获取 JSON 数据**
+   将 NAS 端生成的 `.segments.json` 文件复制到您 Mac 本地项目的 `data/` 文件夹中。
+
+2. **安装本地依赖**
+   在 Mac 终端运行：
+   ```bash
+   uv pip install mlx-lm
+   ```
+
+3. **运行翻译脚本**
+   执行以下命令：
+   ```bash
+   uv run python main_local.py
+   ```
+   
+   **可选参数说明**：
+   - `--bilingual`：输出双语字幕（日中对照）。如果不加此参数，默认输出纯中文字幕。
+   - `--model`：指定 MLX 模型。默认加载 `mlx-community/Qwen2.5-32B-Instruct-4bit`。
+
+   *示例：生成双语字幕*
+   ```bash
+   uv run python main_local.py --bilingual
+   ```
+
+4. **完成**
+   脚本会读取 JSON 并利用本地 Qwen 大模型极速翻译，完成后，最终的 `.srt` 字幕将直接生成在 `data/` 文件夹中！
