@@ -34,7 +34,7 @@ def process_video(video_path: Path, args, translator=None) -> bool:
     stem = video_path.stem
     if stem.endswith(".segments"):
         stem = stem[:-9]
-    output_srt_path = outputs_dir / f"{stem}.srt"
+    output_srt_path = outputs_dir / f"{stem}—C.default.chs.srt"
     if getattr(args, "bilingual", False):
         output_srt_path = outputs_dir / f"{stem}_bilingual.srt"
 
