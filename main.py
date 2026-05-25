@@ -3,10 +3,11 @@ import sys
 import logging
 import argparse
 import shutil
+import threading
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Configure logging
+# Configure logging to go to stdout
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -27,23 +28,18 @@ def process_video(video_path: Path, args, translator=None) -> bool:
         logger.error(f"Error: Video file not found at {video_path}")
         return False
         
-    # Output Directory Setup
     outputs_dir = Path("outputs")
     outputs_dir.mkdir(exist_ok=True)
 
-    # Output file paths
     stem = video_path.stem
     if stem.endswith(".segments"):
         stem = stem[:-9]
     output_srt_path = outputs_dir / f"{stem}.srt"
-    if args.bilingual:
+    if getattr(args, "bilingual", False):
         output_srt_path = outputs_dir / f"{stem}_bilingual.srt"
 
-    # Resume Check: if target SRT already exists in outputs, skip
     if output_srt_path.exists():
         logger.info(f"⏭️ Skipping {video_path.name}: Output subtitle {output_srt_path.name} already exists.")
-        
-        # Move original video if it hasn't been moved
         if str(video_path.parent) != str(outputs_dir):
             shutil.move(str(video_path), str(outputs_dir / video_path.name))
         return True
@@ -52,7 +48,6 @@ def process_video(video_path: Path, args, translator=None) -> bool:
         
     temp_wav_path = video_path.with_suffix(".temp.wav")
     
-    # Priority JSON Check (Resume ASR)
     segments_json_path = video_path.with_suffix(".segments.json")
     if video_path.suffix == ".json":
         segments_json_path = video_path
@@ -65,7 +60,6 @@ def process_video(video_path: Path, args, translator=None) -> bool:
     is_json_input = segments_json_path.exists()
     
     try:
-        # Step 1, 2 & 3: Audio & ASR (or JSON loading)
         if is_json_input:
             logger.info(f"=== Loading pre-extracted segments from {segments_json_path.name} ===")
             import json
@@ -76,13 +70,12 @@ def process_video(video_path: Path, args, translator=None) -> bool:
             extract_audio(video_path, temp_wav_path)
             
             logger.info("=== Step 2 & 3: Speech Recognition & Timeline Alignment ===")
-            # Use optimal settings for CPU (Synology)
             segments = transcribe_and_align(
                 audio_path=temp_wav_path,
-                model_size=args.asr_model,
-                language=args.language,
-                device="cpu", # Forced to CPU for Synology
-                compute_type="int8" # Reduce memory footprint
+                model_size=getattr(args, "asr_model", "large-v3"),
+                language=getattr(args, "language", None),
+                device="cpu",
+                compute_type="int8"
             )
             
             if not segments:
@@ -94,23 +87,18 @@ def process_video(video_path: Path, args, translator=None) -> bool:
                 json.dump(segments, f, ensure_ascii=False, indent=2)
             logger.info(f"Saved extracted dialogue to: {segments_json_path.name}")
             
-        # Step 4: Translation via API
         logger.info(f"=== Step 4: Translation (API Mode) ===")
         if not translator:
             translator = APITranslator()
         segments = translator.translate_segments(segments)
             
-        # Step 5: Generate SRT
         logger.info("=== Step 5: Subtitle Generation ===")
-        generate_srt(segments, output_srt_path, bilingual=args.bilingual)
+        generate_srt(segments, output_srt_path, bilingual=getattr(args, "bilingual", False))
         logger.info(f"Subtitles successfully saved to: {output_srt_path.name}")
         
-        # Step 6: Move Files to outputs/
-        # Move Original Video
         if video_path.suffix != ".json" and video_path.exists() and str(video_path.parent) != str(outputs_dir):
             shutil.move(str(video_path), str(outputs_dir / video_path.name))
             
-        # Move JSON
         if segments_json_path.exists() and str(segments_json_path.parent) != str(outputs_dir):
             shutil.move(str(segments_json_path), str(outputs_dir / segments_json_path.name))
             
@@ -128,38 +116,30 @@ def process_video(video_path: Path, args, translator=None) -> bool:
                 pass
 
 
-def main():
-    load_dotenv()
+class OutputCapture:
+    def __init__(self):
+        self.logs = ""
+    def write(self, s):
+        self.logs += s
+    def flush(self):
+        pass
+
+class DummyArgs:
+    def __init__(self, bilingual):
+        self.asr_model = "large-v3"
+        self.language = None
+        self.bilingual = bilingual
+
+def run_batch_job(bilingual, capture_obj):
+    import sys
     
-    parser = argparse.ArgumentParser(description="SubtitlePipeline Docker Auto-Runner")
-    parser.add_argument("--download-only", action="store_true", help="Download the ASR models and exit.")
-    
-    # ASR options
-    parser.add_argument("--asr-model", type=str, default="large-v3", help="faster-whisper model size")
-    parser.add_argument("--language", type=str, default=None, help="Language code of the video. If not provided, auto-detected.")
-    
-    # Translation options
-    parser.add_argument("--bilingual", action="store_true", help="Output bilingual subtitles. Default is monolingual (Chinese only).")
-    
-    args = parser.parse_args()
-    
-    if args.download_only:
-        logger.info("=== Downloading Models ===")
-        from faster_whisper import WhisperModel
-        logger.info(f"Downloading ASR model: {args.asr_model}...")
-        WhisperModel(args.asr_model, device="cpu", compute_type="int8")
-        logger.info("Models downloaded successfully!")
-        sys.exit(0)
-        
-    # Pre-initialize API translator
     logger.info("Initializing API Translator...")
     try:
         translator = APITranslator()
     except Exception as e:
         logger.error(f"Failed to initialize translator: {e}")
-        sys.exit(1)
-            
-    # Batch Mode (data/ folder)
+        return
+        
     data_dir = Path("data")
     data_dir.mkdir(exist_ok=True)
     
@@ -170,15 +150,73 @@ def main():
     files_to_process = [f for f in data_dir.iterdir() if f.is_file() and f.suffix.lower() in video_extensions]
             
     if not files_to_process:
-        logger.info("No video files found in 'data/' directory. Waiting for files...")
-        sys.exit(0)
+        logger.info("No video files found in 'data/' directory. Please place videos there.")
+        return
         
     logger.info(f"Found {len(files_to_process)} video(s) in data/. Starting batch processing...")
+    args = DummyArgs(bilingual=bilingual)
+    
     for i, file in enumerate(files_to_process, 1):
         logger.info(f"\n--- Batch Process {i}/{len(files_to_process)} ---")
         process_video(file, args, translator)
         
-    logger.info("Batch processing completed! All files moved to outputs/")
+    logger.info("\n=== Batch processing completed! ===")
+
+def launch_gradio_run(bilingual):
+    import sys
+    capture = OutputCapture()
+    old_stdout = sys.stdout
+    old_stderr = sys.stderr
+    sys.stdout = capture
+    sys.stderr = capture
+    
+    t = threading.Thread(target=run_batch_job, args=(bilingual, capture))
+    t.start()
+    
+    while t.is_alive():
+        t.join(1.0) # Check every second
+        yield capture.logs
+        
+    # Final yield
+    yield capture.logs
+    
+    # Restore stdout
+    sys.stdout = old_stdout
+    sys.stderr = old_stderr
+
+def main():
+    load_dotenv()
+    
+    # If a CLI arg is passed, we might want to just download or run normally
+    # But for this Docker image, we will launch Gradio by default.
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--download-only", action="store_true", help="Download models and exit")
+    args = parser.parse_args()
+    
+    if args.download_only:
+        from faster_whisper import WhisperModel
+        print("Downloading ASR model...")
+        WhisperModel("large-v3", device="cpu", compute_type="int8")
+        print("Done.")
+        sys.exit(0)
+    
+    import gradio as gr
+    
+    with gr.Blocks(title="Subtitle Pipeline") as demo:
+        gr.Markdown("# 🎬 Subtitle Pipeline (Auto Batch Processor)")
+        gr.Markdown("将视频文件放入 `data` 文件夹后，点击下方按钮开始全自动提取并翻译字幕。完成后文件会转移到 `outputs`。")
+        
+        with gr.Row():
+            bilingual_checkbox = gr.Checkbox(label="输出双语字幕 (Bilingual Subtitles)", value=False)
+            run_btn = gr.Button("🚀 一键开始处理 (Start Processing)", variant="primary")
+            
+        output_logs = gr.Textbox(label="运行日志 (Logs)", lines=25, max_lines=50, autoscroll=True)
+        
+        run_btn.click(fn=launch_gradio_run, inputs=[bilingual_checkbox], outputs=[output_logs])
+        
+    # Launch on port 1248 as requested
+    print("Launching Web UI on port 1248...")
+    demo.launch(server_name="0.0.0.0", server_port=1248)
 
 if __name__ == "__main__":
     main()

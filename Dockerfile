@@ -21,7 +21,11 @@ RUN uv pip install --system .
 RUN mkdir -p data outputs
 
 # Default environment variables
-ENV LLM_MODEL="deepseek-chat"
+ENV LLM_MODEL="gpt-4o-mini"
+ENV GRADIO_SERVER_NAME="0.0.0.0"
 
-# Command to run the application (in batch mode on data/ folder)
+# Expose port for Gradio UI
+EXPOSE 1248
+
+# Command to run the application (Gradio server)
 CMD ["python", "main.py"]

@@ -33,11 +33,14 @@ class APITranslator(BaseTranslator):
         
         self.api_key = api_key or os.environ.get("LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or os.environ.get("API_KEY")
         self.base_url = base_url or os.environ.get("LLM_API_BASE") or os.environ.get("OPENAI_API_BASE") or os.environ.get("API_BASE_URL")
-        self.model = model or os.environ.get("LLM_MODEL") or "deepseek-chat"
+        self.model = model or os.environ.get("LLM_MODEL") or "gpt-4o-mini"
         
         # Default behavior mapping
-        if not self.base_url and "deepseek" in self.model.lower():
-            self.base_url = "https://api.deepseek.com"
+        if not self.base_url:
+            if "deepseek" in self.model.lower():
+                self.base_url = "https://api.deepseek.com/v1"
+            else:
+                self.base_url = "https://api.openai.com/v1"
         
         if not self.api_key:
             raise ValueError("API Key is required. Please set the LLM_API_KEY environment variable.")
