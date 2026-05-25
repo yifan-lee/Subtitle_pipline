@@ -14,29 +14,36 @@
 
 ## 快速开始指南
 
-### 1. 准备目录
-在您的 NAS (例如 `/volume1/docker/subtitle-pipeline`) 中准备好代码，并确保存在 `data` 和 `outputs` 文件夹。
-把需要处理的视频放进 `data/` 目录。
+### 方式一：群晖 Docker（API 模式）
+由于群晖 NAS 通常没有强劲的显卡，我们建议使用基于 OpenAI 接口（如 GPT-4o-mini 或 DeepSeek 等 API）的方式运行：
 
-### 2. 配置 API (docker-compose.yml)
-编辑 `docker-compose.yml` 文件，填入您的 OpenAI API Key：
-```yaml
-    environment:
-      - LLM_API_KEY=sk-your_openai_api_key_here
-```
-*(系统已经默认配置好了 OpenAI 的官方接口和 `gpt-4o-mini` 模型，生成中文字幕。您无需再做其他设置)*
+1. **准备目录**
+   在您的 NAS 中准备好代码，并确保存在 `data` 和 `outputs` 文件夹。把视频放进 `data/`。
+2. **配置 API (docker-compose.yml)**
+   填入您的 API Key：
+   ```yaml
+       environment:
+         - LLM_API_KEY=sk-your_openai_api_key_here
+   ```
+3. **一键运行与访问**
+   ```bash
+   docker-compose up --build -d
+   ```
+   然后访问 `http://群晖IP:1248` 打开网页控制台进行处理。
 
-### 3. 一键运行与访问
-在包含 `docker-compose.yml` 的目录下执行：
-```bash
-docker-compose up --build -d
-```
-启动后，容器将在后台常驻并监听 **1248 端口**。
+---
 
-### 4. 使用 Web UI 处理视频
-1. 打开浏览器，访问您 NAS 的 IP 地址加上 1248 端口（例如 `http://192.168.1.100:1248`）。
-2. 在网页上，您会看到一个直观的操作界面。
-3. 如果需要双语字幕，可以勾选相应的选项（默认是单语中文字幕）。
-4. 点击 **"🚀 一键开始处理 (Start Processing)"**。
-5. 网页下方的日志框会实时输出当前的处理进度（如音频提取、API翻译等）。
-6. 处理完毕后，您就可以去 `outputs/` 文件夹拿取最终的视频和 `.srt` 字幕了！
+### 方式二：Mac 本地原生运行（脱机 MLX 模式）
+如果您想利用 Mac Studio 或 M 系列芯片强大的**统一内存**在本地直接脱机运行（无需充值 API，推荐使用 Qwen2.5）：
+
+1. **安装本地依赖**
+   在您的 Mac 终端运行：
+   ```bash
+   uv pip install mlx-lm
+   ```
+2. **直接运行本地脚本**
+   把视频放入 `data/` 文件夹后，直接使用 uv 执行：
+   ```bash
+   uv run python main_local.py
+   ```
+   *(该脚本会自动下载并加载 Qwen2.5-32B 满血模型进行高质量日剧/动漫翻译。若需要双语字幕，请运行 `uv run python main_local.py --bilingual`)*

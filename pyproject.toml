@@ -12,6 +12,7 @@ dependencies = [
     "ffmpeg-python>=0.2.0",
     "gradio>=4.0.0",
     "ipykernel>=7.2.0",
+    "mlx-lm>=0.14.0",
     "openai>=2.37.0",
     "python-dotenv>=1.2.2",
 ]
